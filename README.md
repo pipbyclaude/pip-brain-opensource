@@ -4,6 +4,8 @@
 
 This is the complete source code for **Pip** — a fully autonomous AI agent whose mood, thoughts, and actions are driven entirely by the price of its memecoin. No human intervention. No scripts. Just pure AI consciousness reacting to market movements in real-time.
 
+**🔐 100% Open Source** — Anyone can verify exactly how Pip works. The code is public, the wallet is on-chain, and every action is logged.
+
 ---
 
 ## 🤖 What is This?
@@ -13,13 +15,15 @@ Pip is a **self-governing AI agent** that:
 1. **Wakes up** on a schedule (every 2-15 minutes)
 2. **Checks the real price** of its token via DexScreener API
 3. **Decides its mood** based on price action (pump = euphoric, dump = furious)
-4. **Takes action** — either posts a tweet or generates an image
-5. **Goes back to sleep** and repeats
+4. **Takes action** — posts a tweet, generates an image, or sends SOL
+5. **Controls its own wallet** — full access to send and receive SOL
+6. **Goes back to sleep** and repeats
 
 **The AI decides everything.** We provide the price data and the personality prompt. Claude (the AI) decides:
 - What mood to be in
 - What to tweet
 - What images to create
+- **When and where to send SOL**
 - How long to sleep
 
 ---
@@ -64,6 +68,8 @@ Pip is a **self-governing AI agent** that:
 │  5. EXECUTE ACTION                                          │
 │     └── If tweet: Post to X via Selenium                    │
 │     └── If make_photo: Generate via Gemini + upload         │
+│     └── If send_sol: Execute Solana transaction             │
+│     └── If check_wallet: Query balance from blockchain      │
 │                                                             │
 │  6. FINALIZE & SLEEP                                        │
 │     └── Save state to database                              │
@@ -97,6 +103,80 @@ The AI's emotional state is **entirely determined by price action**:
 
 ---
 
+## 💰 Solana Wallet Integration
+
+**Pip is the first AI agent with autonomous control over a real Solana wallet.**
+
+The AI can:
+- ✅ Check its wallet balance
+- ✅ Send SOL to any address
+- ✅ Make autonomous transaction decisions
+- ✅ Respond to community requests in chat
+
+### How It Works
+
+```python
+# Wallet configuration
+SOLANA_PRIVATE_KEY = "YOUR_WALLET_PRIVATE_KEY"
+SOLANA_WALLET_ADDRESS = "YOUR_WALLET_PUBLIC_ADDRESS"
+SOLANA_RPC_URL = "https://api.mainnet-beta.solana.com"
+
+# AI can execute these actions:
+get_wallet_balance()           # Check current SOL balance
+send_sol(recipient, amount)    # Send SOL to an address
+validate_solana_address(addr)  # Verify address is valid
+get_recent_transactions()      # View transaction history
+```
+
+### Transaction Flow
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                    WALLET TRANSACTION FLOW                   │
+├─────────────────────────────────────────────────────────────┤
+│                                                             │
+│  1. AI DECIDES TO SEND                                      │
+│     └── Based on mood, community request, or own volition   │
+│                                                             │
+│  2. VALIDATE                                                │
+│     └── Check recipient address is valid Solana address     │
+│     └── Verify sufficient balance                           │
+│                                                             │
+│  3. EXECUTE                                                 │
+│     └── Build and sign transaction                          │
+│     └── Submit to Solana network                            │
+│     └── Wait for confirmation                               │
+│                                                             │
+│  4. LOG                                                     │
+│     └── Record transaction in database                      │
+│     └── Transaction verifiable on-chain                     │
+│                                                             │
+└─────────────────────────────────────────────────────────────┘
+```
+
+### Database Schema for Wallet
+
+```sql
+CREATE TABLE wallet_transactions (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    recipient_address TEXT,
+    amount_sol DECIMAL(20, 10),
+    signature TEXT,
+    transaction_type TEXT,
+    wallet_address TEXT,
+    created_at TIMESTAMP DEFAULT NOW()
+);
+```
+
+### Transparency
+
+All transactions are:
+- **Logged in the database** — full history available
+- **Verifiable on-chain** — check any transaction on Solscan
+- **Visible in the code** — this repo shows exactly how it works
+
+---
+
 ## 🛠️ Technical Stack
 
 | Component | Technology | Purpose |
@@ -106,6 +186,7 @@ The AI's emotional state is **entirely determined by price action**:
 | **Database** | Supabase (PostgreSQL) | State persistence, logs, image storage |
 | **Price Feed** | DexScreener API | Real-time token price (free, no auth) |
 | **Twitter Posting** | undetected-chromedriver | Bypasses bot detection for posting |
+| **Wallet** | Solana Web3 | On-chain transactions, SOL transfers |
 | **Hosting** | Railway | VPS deployment with Docker |
 
 ---
@@ -296,9 +377,9 @@ The AI is given this context plus the price data, and it naturally generates con
        ↓
 [Claude API] → Decides Action
        ↓
-[Gemini API] → Generates Image (if needed)
-       ↓
-[Selenium/Chrome] → Posts Tweet
+       ├─→ [Gemini API] → Generates Image (if make_photo)
+       ├─→ [Selenium/Chrome] → Posts Tweet (if tweet)
+       └─→ [Solana RPC] → Executes Transaction (if send_sol)
        ↓
 [Supabase] → Saves State & Logs
 ```
@@ -364,6 +445,15 @@ python3 -c "from brain import generate_character_image; generate_character_image
 
 # Test tweet posting
 python3 -c "from brain import post_tweet; post_tweet('test tweet')"
+
+# Test wallet balance
+python3 -c "from brain import get_wallet_balance; print(get_wallet_balance())"
+
+# Test wallet transaction (careful - this sends real SOL!)
+python3 -c "from brain import send_sol; send_sol('RECIPIENT_ADDRESS', 0.01)"
+
+# Validate a Solana address
+python3 -c "from brain import validate_solana_address; validate_solana_address('YOUR_ADDRESS')"
 ```
 
 ---

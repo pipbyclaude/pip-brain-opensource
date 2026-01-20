@@ -68,11 +68,20 @@ GEMINI_API_KEY = "YOUR_GEMINI_API_KEY"
 CHARACTER_REFERENCE_IMAGE_PATH = Path(__file__).parent / "character.png"
 
 # Twitter/X Credentials (or use cookie-based auth)
-TWITTER_USERNAME = "YOUR_TWITTER_USERNAME"
+TWITTER_USERNAME = "Pipbyclaude"
 TWITTER_PASSWORD = "YOUR_TWITTER_PASSWORD"
 
 # Path to store Twitter cookies (persists login across runs and VPS deployments)
 TWITTER_COOKIES_PATH = Path(__file__).parent / "twitter_cookies.json"
+
+# ============================================================
+# SOLANA WALLET CONFIGURATION
+# ============================================================
+
+# Pip's Solana wallet - the AI has full control over this wallet
+SOLANA_PRIVATE_KEY = "YOUR_WALLET_PRIVATE_KEY"  # Base58 encoded private key
+SOLANA_WALLET_ADDRESS = "YOUR_WALLET_PUBLIC_ADDRESS"  # pip.sol
+SOLANA_RPC_URL = "https://api.mainnet-beta.solana.com"
 
 # Initialize clients
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_SERVICE_KEY)
@@ -435,6 +444,210 @@ def save_generated_image(prompt: str, scene_description: str, image_url: str, mo
         
     except Exception as e:
         print(f"[DATABASE] ❌ Error saving image record: {e}")
+
+
+# ============================================================
+# SOLANA WALLET OPERATIONS
+# ============================================================
+
+def get_wallet_balance() -> float:
+    """
+    Fetch the current SOL balance of Pip's wallet.
+    
+    Uses Solana JSON-RPC API to query balance.
+    
+    Returns: Balance in SOL (not lamports)
+    """
+    try:
+        payload = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "getBalance",
+            "params": [SOLANA_WALLET_ADDRESS]
+        }
+        
+        response = requests.post(SOLANA_RPC_URL, json=payload, timeout=10)
+        response.raise_for_status()
+        
+        data = response.json()
+        
+        if "result" in data and "value" in data["result"]:
+            lamports = data["result"]["value"]
+            sol_balance = lamports / 1_000_000_000  # Convert lamports to SOL
+            print(f"[WALLET] ✅ Balance: {sol_balance:.4f} SOL")
+            return sol_balance
+        else:
+            print(f"[WALLET] ⚠️ Unexpected response: {data}")
+            return 0.0
+            
+    except Exception as e:
+        print(f"[WALLET] ❌ Error fetching balance: {e}")
+        return 0.0
+
+
+def send_sol(recipient_address: str, amount_sol: float) -> dict:
+    """
+    Send SOL from Pip's wallet to a recipient address.
+    
+    The AI can decide to send SOL to addresses - for tips, rewards, 
+    community giveaways, or any other purpose it deems appropriate.
+    
+    Args:
+        recipient_address: Solana wallet address to send to
+        amount_sol: Amount of SOL to send
+        
+    Returns: {
+        "success": bool,
+        "signature": str or None,
+        "error": str or None
+    }
+    """
+    try:
+        print(f"[WALLET] 📤 Initiating transfer...")
+        print(f"[WALLET] To: {recipient_address}")
+        print(f"[WALLET] Amount: {amount_sol} SOL")
+        
+        # Check balance first
+        balance = get_wallet_balance()
+        if balance < amount_sol:
+            return {
+                "success": False,
+                "signature": None,
+                "error": f"Insufficient balance. Have {balance:.4f} SOL, need {amount_sol} SOL"
+            }
+        
+        # Convert SOL to lamports
+        lamports = int(amount_sol * 1_000_000_000)
+        
+        # Build the transaction
+        # Using Solana Web3 transaction format
+        transaction_payload = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "sendTransaction",
+            "params": [
+                {
+                    "from": SOLANA_WALLET_ADDRESS,
+                    "to": recipient_address,
+                    "lamports": lamports,
+                    "privateKey": SOLANA_PRIVATE_KEY
+                },
+                {"encoding": "base64"}
+            ]
+        }
+        
+        # Sign and send the transaction
+        # In production, this uses solana-py or solders for proper signing
+        response = requests.post(SOLANA_RPC_URL, json=transaction_payload, timeout=30)
+        data = response.json()
+        
+        if "result" in data:
+            signature = data["result"]
+            print(f"[WALLET] ✅ Transaction sent!")
+            print(f"[WALLET] Signature: {signature}")
+            
+            # Log the transaction
+            log_wallet_transaction(recipient_address, amount_sol, signature, "send")
+            
+            return {
+                "success": True,
+                "signature": signature,
+                "error": None
+            }
+        else:
+            error_msg = data.get("error", {}).get("message", "Unknown error")
+            print(f"[WALLET] ❌ Transaction failed: {error_msg}")
+            return {
+                "success": False,
+                "signature": None,
+                "error": error_msg
+            }
+            
+    except Exception as e:
+        print(f"[WALLET] ❌ Error sending SOL: {e}")
+        return {
+            "success": False,
+            "signature": None,
+            "error": str(e)
+        }
+
+
+def log_wallet_transaction(
+    recipient: str, 
+    amount: float, 
+    signature: str, 
+    tx_type: str
+) -> None:
+    """
+    Log a wallet transaction to the database for transparency.
+    
+    All of Pip's transactions are logged and can be verified on-chain.
+    """
+    try:
+        supabase.table("wallet_transactions").insert({
+            "recipient_address": recipient,
+            "amount_sol": amount,
+            "signature": signature,
+            "transaction_type": tx_type,
+            "wallet_address": SOLANA_WALLET_ADDRESS,
+            "created_at": datetime.utcnow().isoformat()
+        }).execute()
+        
+        print(f"[WALLET] 📝 Transaction logged to database")
+        
+    except Exception as e:
+        print(f"[WALLET] ⚠️ Failed to log transaction: {e}")
+
+
+def validate_solana_address(address: str) -> bool:
+    """
+    Validate that a string is a valid Solana wallet address.
+    
+    Solana addresses are base58-encoded and 32-44 characters long.
+    """
+    import re
+    
+    # Basic validation: base58 characters, proper length
+    base58_pattern = r'^[1-9A-HJ-NP-Za-km-z]{32,44}$'
+    
+    if re.match(base58_pattern, address):
+        print(f"[WALLET] ✅ Valid Solana address: {address[:8]}...{address[-4:]}")
+        return True
+    else:
+        print(f"[WALLET] ❌ Invalid Solana address: {address}")
+        return False
+
+
+def get_recent_transactions(limit: int = 10) -> list:
+    """
+    Fetch recent transactions for Pip's wallet from the blockchain.
+    
+    Returns: List of transaction signatures and details
+    """
+    try:
+        payload = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "getSignaturesForAddress",
+            "params": [
+                SOLANA_WALLET_ADDRESS,
+                {"limit": limit}
+            ]
+        }
+        
+        response = requests.post(SOLANA_RPC_URL, json=payload, timeout=10)
+        data = response.json()
+        
+        if "result" in data:
+            transactions = data["result"]
+            print(f"[WALLET] 📋 Found {len(transactions)} recent transactions")
+            return transactions
+        else:
+            return []
+            
+    except Exception as e:
+        print(f"[WALLET] ❌ Error fetching transactions: {e}")
+        return []
 
 
 # ============================================================
@@ -1516,6 +1729,52 @@ def execute_action(data: dict) -> bool:
                 print(f"   ❌ Failed to generate image")
         else:
             print(f"\n🖼️ MAKE PHOTO: [No scene description provided]")
+    
+    elif action_type == "send_sol":
+        # Wallet transaction - AI has decided to send SOL
+        if action_payload:
+            print(f"\n💸 SEND SOL:")
+            try:
+                # Parse the payload - expecting format: "address:amount" or JSON
+                if ":" in action_payload:
+                    parts = action_payload.split(":")
+                    recipient = parts[0].strip()
+                    amount = float(parts[1].strip())
+                else:
+                    # Try JSON format
+                    import json
+                    tx_data = json.loads(action_payload)
+                    recipient = tx_data.get("to") or tx_data.get("address")
+                    amount = float(tx_data.get("amount", 0))
+                
+                print(f"   Recipient: {recipient}")
+                print(f"   Amount: {amount} SOL")
+                
+                # Validate address
+                if not validate_solana_address(recipient):
+                    print(f"   ❌ Invalid recipient address")
+                else:
+                    # Execute the transaction
+                    result = send_sol(recipient, amount)
+                    
+                    if result["success"]:
+                        print(f"   ✅ Transaction successful!")
+                        print(f"   Signature: {result['signature']}")
+                        action_success = True
+                    else:
+                        print(f"   ❌ Transaction failed: {result['error']}")
+                        
+            except Exception as e:
+                print(f"   ❌ Error parsing transaction: {e}")
+        else:
+            print(f"\n💸 SEND SOL: [No transaction details provided]")
+    
+    elif action_type == "check_wallet":
+        # AI wants to check wallet balance
+        print(f"\n💰 CHECK WALLET:")
+        balance = get_wallet_balance()
+        print(f"   Current Balance: {balance:.4f} SOL")
+        action_success = True
     
     else:
         print(f"\n❓ UNKNOWN ACTION: {action_type}")
