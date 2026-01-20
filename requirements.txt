@@ -1,0 +1,18 @@
+# Pip Brain - Dependencies
+
+# AI APIs
+anthropic>=0.18.0
+google-genai>=0.4.0
+
+# Database
+supabase>=2.3.0
+
+# Web Requests
+requests>=2.31.0
+
+# Browser Automation (Twitter posting)
+undetected-chromedriver>=3.5.0
+selenium>=4.15.0
+
+# Image Processing
+Pillow>=10.0.0
